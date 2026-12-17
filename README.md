@@ -15,7 +15,7 @@ python -m unittest discover -s tests -v
 | 想看什么 | 打开哪个文件 | 找哪个函数 |
 |---|---|---|
 | 交易日、行情对齐、股本、ST、股票池 | [prepare.py](studies/trend_money/prepare.py) | `prepare_data` |
-| 09:25 量额并入 09:30、异常分钟剔除 | [minute.py](data/minute.py) | `merge_bars` |
+| 09:25 集合竞价独立保留、异常分钟剔除 | [minute.py](data/minute.py) | `merge_bars` |
 | 趋势分钟、相对均价、净支撑量 | [factors.py](studies/trend_money/factors.py) | `threshold` → `intraday` → `support` |
 | 除以流通股本、20 日平滑、月末打分 | [factors.py](studies/trend_money/factors.py) | `daily_factors` → `monthly_scores` → `composite` |
 | 中性化、标准化和加权合成的通用算法 | [processing.py](processing.py) | `rolling_mean`、`neutralize`、`zscore`、`combine_factors` |
@@ -97,7 +97,7 @@ if __name__ == "__main__":
     run().summary()
 ```
 
-对分钟研究，调用 `data.cache.build_minute_cache(source, days, compute=fn, lookback=k, cache=version_dir)`。回调 `fn(minute_data, history)` 返回当日 DataFrame。`minute_data` 是 `MinuteData` 命名元组，支持原顺序解包。用 `.codes` 查看股票代码，用 `.close`、`.volume`、`.amount` 访问股票 × 240 分钟的矩阵，`.skipped` 为剔除的股票数量。`history` 只含此前最多 k 日，按时间升序排列。可传入 `history_item` 只保留需要的历史字段。每种算法、参数组合使用独立版本目录，源文件的路径、大小和修改时间用于判断增量更新。
+对分钟研究，调用 `data.cache.build_minute_cache(source, days, compute=fn, lookback=k, cache=version_dir)`。回调 `fn(minute_data, history)` 返回当日 DataFrame。`minute_data` 是 `MinuteData` 命名元组，支持原顺序解包。用 `.codes` 查看股票代码，用 `.close`、`.volume`、`.amount` 访问股票 × 241 条记录的矩阵，`.skipped` 为剔除的股票数量。`history` 只含此前最多 k 日，按时间升序排列。可传入 `history_item` 只保留需要的历史字段。每种算法、参数组合使用独立版本目录，源文件的路径、大小和修改时间用于判断增量更新。
 
 ### 旧代码迁移
 
@@ -119,7 +119,7 @@ if __name__ == "__main__":
 
 默认从 `Z:\` 读取 2020-01-02 至 2026-12-14 的数据，可用 `--root` 指向同结构共享目录，`--start` 和 `--end` 限定含预热期的交易日，`--workers 4` 控制读取和计算线程数，`--output` 更改结果父目录。上市年龄始终从日线宽表最早的有效收盘记录起算。逐日 ST 在 2026 年起必须存在，之前可在相同目录按原格式补齐。行情目录只读。
 
-1. `data/minute.py` 合并 09:25 与 09:30，逐股取此前 5 个交易日 1,200 条量的 90% 分位数。分钟量严格超过该值才入选。每日原始统计在 `.trend_cache/v1` 保存，文件名含当日及前五日源路径、大小和修改时间的摘要。中断后重跑同一命令。调整分钟算法时需同步升级缓存版本。日线、股本和行业每次重读。
+1. `data/minute.py` 保留每日 241 条记录，09:25 集合竞价独立参与计算。逐股取此前 5 个交易日 1,205 条成交量的 90% 分位数。分钟量严格超过该值才入选。每日原始统计在 `.trend_cache/v2` 保存，文件名含当日及前五日源路径、大小和修改时间的摘要。中断后重跑同一命令。调整分钟算法时需同步升级缓存版本。日线、股本和行业每次重读。
 2. `studies/trend_money/factors.py` 计算相对 VWAP、全分钟和趋势分钟净支撑量。净量均除以流通股本。取 20 日完整窗口均值后做行业和对数总市值等权中性化，再在共同样本上合成。全分钟对照不依赖趋势分钟。停牌或个股分钟缺失不向前寻找替代交易日。
 3. `analysis/returns.py` 和 `studies/trend_money/run.py` 在月末按当日信息分五组，持有期为次月首个交易日开盘到再下月首个交易日开盘，归入买入月份。收益以复权价计算，缺成交或缺价不补。多空按月复利，相对均价为低减高，其余高减低。样本结束后从 2024 年 5 月计，正式发布后从 2024 年 6 月计。两组有重叠，不能相加。
 4. 每次运行在 `results/trend_money_时间戳` 下生成独立目录。先打开 `report.html`。分组净值、累计 IC 和回撤同时保存为 PNG 和 `curves.parquet`。该图的横轴为持有月，回撤按月度净值计算。

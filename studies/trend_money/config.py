@@ -4,7 +4,7 @@ from pathlib import Path
 ROOT = Path("Z:/")
 START = "2020-01-02"
 END = "2026-12-14"
-CACHE = Path(__file__).resolve().parents[2] / ".trend_cache" / "v1"
+CACHE = Path(__file__).resolve().parents[2] / ".trend_cache" / "v2"
 LOOKBACK = 5
 QUANTILE = 0.90
 WINDOW = 20
@@ -30,7 +30,7 @@ def run_config(root, days, cache, workers, st_days):
 
     return dict(source=str(root), start=str(days[0].date()), end=str(days[-1].date()),
                 days=len(days), k=LOOKBACK, quantile=QUANTILE, quantile_method="linear", window=WINDOW,
-                auction="09:25 量额合并入 09:30，保留后者收盘价，240 分钟含零成交",
+                auction="09:25 集合竞价独立保留，每日 241 条记录，含零成交",
                 shares="float_mv 万元 × 10000 / 未复权分钟末收盘价",
                 industry="jcdev_h5/zx_ind1.h5 的 s_YYYYMM 当日截面",
                 neutralization="等权 OLS，行业固定效应 + ln(total_mv)，不缩尾",

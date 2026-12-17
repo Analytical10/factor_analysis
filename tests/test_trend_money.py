@@ -57,12 +57,12 @@ class TrendTests(unittest.TestCase):
         self.assertIsInstance(result, MinuteData)
         self.assertEqual(result.codes.tolist(), ["A"])
         self.assertEqual(result.skipped, 0)
-        self.assertEqual((result.close[0, 0], result.volume[0, 0], result.amount[0, 0]), (2, 3, 9))
         # 已有脚本仍可按原顺序解包。
         codes,c,v,a,excluded = result
-        self.assertEqual((len(codes),c.shape[1],excluded), (1,240,0))
-        self.assertEqual((c[0,0],v[0,0],a[0,0]),(2,3,9))
-        self.assertEqual(v.sum(),values.sum())
+        self.assertEqual((len(codes),c.shape[1],excluded), (1,241,0))
+        np.testing.assert_array_equal(c[0], values)
+        np.testing.assert_array_equal(v[0], values)
+        np.testing.assert_array_equal(a[0], values * 3)
         ts[0] = ts[1]
         self.assertEqual(merge_bars(ts,(np.zeros(241,dtype=int),pd.Index(["A"])),
                                    values,values,values,date)[-1],1)
@@ -81,8 +81,7 @@ class TrendTests(unittest.TestCase):
             paths = run()
             ref = pd.read_parquet(paths[5])
             past = np.array([np.arange(241.)+i for i in range(5)])
-            past[:,1] += past[:,0]
-            self.assertAlmostEqual(ref.threshold.iloc[0],np.quantile(past[:,1:],.90))
+            self.assertAlmostEqual(ref.threshold.iloc[0],np.quantile(past,.90))
             self.assertEqual(paths,run())
             frame.assign(Volume=100000.).to_parquet(path)
             updated = run()

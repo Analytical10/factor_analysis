@@ -9,7 +9,7 @@ TIMES = np.r_[565, 570:690, 780:900]
 
 
 class MinuteData(NamedTuple):
-    """单个交易日的行情。三个矩阵的行与 codes 对齐，列为 240 个交易分钟。"""
+    """行与 codes 对齐，列为 241 条原始记录，含独立的 09:25 集合竞价。"""
 
     codes: pd.Index
     close: np.ndarray
@@ -35,17 +35,14 @@ def merge_bars(ts, symbols, close, volume, amount, date) -> MinuteData:
     codes = codes[complete]
     valid = (minutes.reshape(-1, 241) == TIMES).all(axis=1)
     close, volume, amount = (values.reshape(-1, 241) for values in (close, volume, amount))
-    valid &= (np.isfinite(close[:, 1:]) & (close[:, 1:] > 0)).all(axis=1)
+    valid &= (np.isfinite(close) & (close > 0)).all(axis=1)
     for values in (volume, amount):
         valid &= (np.isfinite(values) & (values >= 0)).all(axis=1) & (values.sum(axis=1) > 0)
-    volume, amount = (values[valid].astype(float, copy=False) for values in (volume, amount))
-    for values in (volume, amount):
-        values[:, 1] += values[:, 0]
     return MinuteData(
         codes=codes[valid],
-        close=close[valid, 1:].astype(float, copy=False),
-        volume=volume[:, 1:],
-        amount=amount[:, 1:],
+        close=close[valid].astype(float, copy=False),
+        volume=volume[valid].astype(float, copy=False),
+        amount=amount[valid].astype(float, copy=False),
         skipped=len(row_counts) - int(valid.sum()),
     )
 
