@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
-from .monthly import GROUPS
+from .config import GROUPS
 
 
 def check_results(scores, mv, industry, pool, calendar, results):

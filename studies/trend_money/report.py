@@ -2,22 +2,13 @@
 from base64 import b64encode
 from html import escape
 from pathlib import Path
-import os
-import sys
 
-# 直接调用 Miniforge 解释器时不会执行 conda activate，绘图依赖的 MKL 需要此路径。
-_bin = Path(sys.prefix) / "Library" / "bin"
-if os.name == "nt" and _bin.is_dir():
-    os.environ["PATH"] = str(_bin) + os.pathsep + os.environ.get("PATH", "")
-
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-from matplotlib import font_manager
 import numpy as np
 import pandas as pd
 
-from .monthly import NAMES, METRICS, GROUPS, PAPER, PAPER_YEAR, curves, summaries
+from analysis.plotting import plot_monthly
+from .config import DIRECTIONS, GROUPS, LAST_PAPER_MONTH, NAMES
+from .reference import METRICS, PAPER, PAPER_YEAR, sample_masks, summaries
 
 SAMPLES = dict(overlap="研报重叠期", extension="样本结束后", post_release="正式发布后", full="全部持有月")
 PCT = {"annual","vol","win","mdd","coverage",*GROUPS}
@@ -41,41 +32,8 @@ def table(frame, fields, title="因子", signed=False):
 
 
 def figure(folder, name, t):
-    available = {f.name for f in font_manager.fontManager.ttflist}
-    font = next((f for f in ["Microsoft YaHei","SimHei","Noto Sans CJK SC","SimSun"] if f in available), "DejaVu Sans")
-    with plt.rc_context({"font.family":font,"axes.unicode_minus":False,"font.size":9,
-                         "axes.spines.top":False,"axes.spines.right":False,"axes.edgecolor":"#d3dfe3",
-                         "axes.titleweight":"bold","axes.titlecolor":"#14344b","ytick.color":"#526679",
-                         "xtick.color":"#526679"}):
-        fig, axes = plt.subplots(2,2,figsize=(12,5.9),layout="constrained")
-        c = curves(t)
-        x = np.arange(len(t)+1)
-        series = [GROUPS,["spread"],["cum_ic","cum_rank_ic"],["drawdown"]]
-        colors = [["#b25037","#dc9d59","#899aa9","#43929a","#153e6c"],
-                  ["#006e69"],["#244878","#0c9881"],["#b25037"]]
-        titles = ["五组净值  ·  Q1 低分，Q5 高分","多空净值  ·  "+("Q1 − Q5" if name=="price" else "Q5 − Q1"),
-                  "累计 IC  ·  保留原始方向","多空回撤  ·  月频"]
-        ticks = np.unique(np.linspace(1,len(t),min(6,len(t)),dtype=int))
-        for j,ax in enumerate(axes.flat):
-            ax.set_title(titles[j],loc="left",pad=11)
-            ax.grid(axis="y",color="#e4eaee",lw=.7)
-            ax.set_axisbelow(True)
-            ax.set_xlim(0,len(t))
-            ax.set_xticks(ticks,t.month.iloc[ticks-1],fontsize=8)
-            for key,color in zip(series[j],colors[j]):
-                y = np.r_[1 if j < 2 else 0, c[key].values]
-                if j == 3:
-                    ax.fill_between(x,y,0,color=color,alpha=.16)
-                    ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1,decimals=1))
-                ax.plot(x,y,color=color,lw=1.65,label={"cum_ic":"IC","cum_rank_ic":"RankIC"}.get(key,key))
-            if j in (0,2):
-                ax.legend(frameon=False,ncol=len(series[j]),fontsize=8,loc="upper left" if name!="price" or j==0 else "lower left")
-            boundary = (t.month <= "2024-04").sum()
-            if 0 < boundary < len(t):
-                ax.axvline(boundary,color="#77899a",lw=1,ls="--")
-        path = folder / f"{name}.png"
-        fig.savefig(path,dpi=150,facecolor="white")
-        plt.close(fig)
+    path = folder / f"{name}.png"
+    plot_monthly(t, path, direction=DIRECTIONS[name], boundary=(t.month <= LAST_PAPER_MONTH).sum())
     return f'<img alt="{NAMES[name]}净值、累计 IC 与回撤" src="data:image/png;base64,{b64encode(path.read_bytes()).decode()}">'
 
 
@@ -107,11 +65,10 @@ nav{margin:0 0 18px}.focus{background:#ebf7f4;padding:14px 18px;border-left:4px 
 """
 
 
-def report(folder,results,summary,years,audit):
+def report(folder,results,summary,years,quality):
     t = results["composite"]
     core = summary.xs("composite",level="factor")
-    dates = dict(overlap=t[t.month<="2024-04"],extension=t[t.month>="2024-05"],
-                 post_release=t[t.index>"2024-05-28"],full=t)
+    dates = {key: t[mask] for key, mask in sample_masks(t).items()}
     h = ['<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
          f'<title>趋势资金交易行为 · 复现报告</title><style>{STYLE}</style><main>',
          f'<header><small>国盛证券 · 量价淘金（五）　/　复现研究</small><h1>趋势资金交易行为与下月收益</h1>'
@@ -151,13 +108,13 @@ def report(folder,results,summary,years,audit):
     h.append('<section id="figures"><h2>分组、多空及 IC 路径</h2><p class="note">横轴按持有月份排列，虚线标记 2024 年 4 月末的样本分界。每期多空收益取两组收益之差后按月复利。累计 IC 为月度相关系数累加。</p></section>')
     for name in ["composite","price","trend_support","all_support"]:
         h.append(f"<section><h2>{NAMES[name]}</h2>{figure(folder,name,results[name])}</section>")
-    n = int(audit.amount_checked.sum())
-    bad = int(audit.amount_diff_gt_1pct.sum())
+    n = int(quality.amount_checked.sum())
+    bad = int(quality.amount_diff_gt_1pct.sum())
     missing = sum((t[q+"_size"]-t[q+"_n"]).sum() for q in GROUPS)
     total = sum(t[q+"_size"].sum() for q in GROUPS)
     h.append(f"""<section id="audit"><h2>复现口径与数据质量</h2>
-    <p>本地分钟数据从 {audit.index[0]:%Y-%m-%d} 至 {audit.index[-1]:%Y-%m-%d}，共 {len(audit):,} 个交易日。
-    只覆盖沪深市场。上市年龄以历史复权日线首次有效收盘日起算，至少 60 个交易日。{int(audit.st_known.sum())} 天有 ST 标记，其余天保留未知 ST 状态股票。</p>
+    <p>本地分钟数据从 {quality.index[0]:%Y-%m-%d} 至 {quality.index[-1]:%Y-%m-%d}，共 {len(quality):,} 个交易日。
+    只覆盖沪深市场。上市年龄以历史复权日线首次有效收盘日起算，至少 60 个交易日。{int(quality.st_known.sum())} 天有 ST 标记，其余天保留未知 ST 状态股票。</p>
     <p>09:25 的量额并入 09:30。前五个交易日共 1,200 个分钟成交量取线性 90% 分位数，当日严格超过阈值才算趋势资金。
     用成交额除以成交量计算 VWAP，净支撑量以各自分钟收盘价算术均值为界，低于均值的成交量减去高于均值的成交量，除以流通股本。流通市值按万元转元后除以当日未复权末价。</p>
     <p>月末取连续 20 个有效交易日的均值，分别对中信一级行业和总市值自然对数做等权回归。共同样本按截面标准化，综合分数为净支撑量 z 值减相对均价 z 值。无额外缩尾。
@@ -165,9 +122,9 @@ def report(folder,results,summary,years,audit):
     <p>月末 T 日收盘后打分。T+1 开盘买入，下个月末之后首个交易日开盘卖出。研报没有披露实际成交时点。
     例如 2024-03-29 的信号于 04-01 开盘买入，05-06 开盘卖出，归属 4 月，退出日跨越研报截止日。
     各组等权，未来开盘价缺失只影响标签，不改分组。综合因子共 {int(total):,} 个股票月，其中缺标签 {int(missing):,} 个，占 {missing/max(total,1):.3%}。</p>
-    <p>分钟异常或整日无有效成交共剔除 {int(audit.bad_bars.sum()):,} 个股票日，无法匹配日线代码 {int(audit.unmatched.sum()):,} 个。
+    <p>分钟异常或整日无有效成交共剔除 {int(quality.bad_bars.sum()):,} 个股票日，无法匹配日线代码 {int(quality.unmatched.sum()):,} 个。
     核对 {n:,} 个股票日的分钟与日线成交额，偏差超过 1% 的有 {bad:,} 个，保留并记录。
-    有阈值但无趋势成交 {int(audit.no_trend.sum()):,} 个股票日。月末池内缺行业 {int(audit.industry_missing.sum()):,} 个股票月。</p>
+    有阈值但无趋势成交 {int(quality.no_trend.sum()):,} 个股票日。月末池内缺行业 {int(quality.industry_missing.sum()):,} 个股票月。</p>
     <p>IC 与 RankIC 分别为 Pearson 和 Spearman 相关系数，年化 ICIR 为月均值除以月样本标准差再乘 √12。多空年化收益使用几何复利，年化波动使用月样本标准差乘 √12，信息比率为两者之比。回撤只按月末调仓净值计算。历史表现不代表未来收益。</p>
     <p class="note">来源为国盛证券 2024-05-28《基于趋势资金日内交易行为的选股因子》及本地共享盘行情。详细时间表、覆盖率、缺失值、原始分数及参数见同目录数据文件。</p></section></main></html>""")
     (folder/"report.html").write_text("".join(h),encoding="utf-8")
@@ -177,5 +134,5 @@ def regenerate(folder):
     folder = Path(folder)
     frame = pd.read_parquet(folder/"monthly.parquet")
     results = {k:frame.loc[k] for k in NAMES}
-    audit = pd.read_csv(folder/"quality.csv",index_col=0,parse_dates=True)
-    report(folder,results,*summaries(results),audit)
+    quality = pd.read_csv(folder/"quality.csv",index_col=0,parse_dates=True)
+    report(folder,results,*summaries(results),quality)

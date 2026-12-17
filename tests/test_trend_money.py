@@ -5,11 +5,17 @@ from tempfile import TemporaryDirectory
 import numpy as np
 import pandas as pd
 
-from analysis.monthly import schedule, labels, evaluate, performance, curves, GROUPS, summaries
-from analysis.trend_checks import check_results
-from data.trend_market import float_shares, listed_60
-from data.trend_minutes import TIMES, merge_bars, build_cache
-from factors.trend_money import threshold, intraday, monthly_scores, composite
+from analysis import EvaluationMarket, monthly_schedule as schedule
+from analysis.returns import scheduled_return as labels
+from analysis.performance import performance, curves
+from data.market import float_shares, listed_for
+from data.minute import TIMES, MinuteData, merge_bars
+from studies.trend_money.config import GROUPS, WARMUP
+from studies.trend_money.reference import summaries
+from studies.trend_money.checks import check_results
+from studies.trend_money.prepare import build_cache
+from studies.trend_money.run import evaluate
+from studies.trend_money.factors import threshold, intraday, daily_factors, monthly_scores, composite
 
 
 class TrendTests(unittest.TestCase):
@@ -30,12 +36,29 @@ class TrendTests(unittest.TestCase):
         self.assertEqual(intraday(c*0+9.99,v,a,np.zeros(2)).trend_net[0], 0)
         self.assertEqual(float_shares(pd.Series([200]),pd.Series([10]))[0], 200000)
 
+    def test_daily_factors(self):
+        # 日度净量除以流通股本。即使当天无法计算股本，相对均价仍然有效。
+        daily_features = {
+            "price": pd.DataFrame([[.01, -.02]]),
+            "all_net": pd.DataFrame([[200, 100]]),
+            "trend_net": pd.DataFrame([[-50, 30]]),
+        }
+        daily = daily_factors(daily_features, pd.DataFrame([[10000, np.nan]]))
+        pd.testing.assert_frame_equal(daily["price"], daily_features["price"])
+        np.testing.assert_allclose(daily["all_support"], [[.02, np.nan]])
+        np.testing.assert_allclose(daily["trend_support"], [[-.005, np.nan]])
+
     def test_minute_alignment(self):
         date = np.datetime64("2020-01-02")
         ts = date + TIMES.astype("timedelta64[m]")
         values = np.arange(1.,242)
         result = merge_bars(ts[::-1], (np.zeros(241,dtype=int),pd.Index(["A"])),
                             values[::-1],values[::-1],values[::-1]*3,date)
+        self.assertIsInstance(result, MinuteData)
+        self.assertEqual(result.codes.tolist(), ["A"])
+        self.assertEqual(result.skipped, 0)
+        self.assertEqual((result.close[0, 0], result.volume[0, 0], result.amount[0, 0]), (2, 3, 9))
+        # 已有脚本仍可按原顺序解包。
         codes,c,v,a,excluded = result
         self.assertEqual((len(codes),c.shape[1],excluded), (1,240,0))
         self.assertEqual((c[0,0],v[0,0],a[0,0]),(2,3,9))
@@ -78,12 +101,12 @@ class TrendTests(unittest.TestCase):
         self.assertAlmostEqual(f.A.iloc[0],.1)
         self.assertTrue(f.B.isna().all() and f.iloc[-1].isna().all())
         x = pd.DataFrame({"A":[1.]*60,"B":[np.nan]+[1.]*59})
-        self.assertEqual(listed_60(x,x.index).sum().to_dict(),{"A":1,"B":0})
+        self.assertEqual(listed_for(x, x.index, 60).sum().to_dict(),{"A":1,"B":0})
 
     def test_orthogonality_and_no_lookahead(self):
         rng = np.random.default_rng(37)
         days = pd.bdate_range("2023-01-02",periods=130)
-        cal = schedule(days)
+        cal = schedule(days, warmup=WARMUP)
         dates = cal.index
         def matrix(index):
             return pd.DataFrame(rng.normal(size=(len(index),40)),index=index)
@@ -93,7 +116,7 @@ class TrendTests(unittest.TestCase):
         op = np.exp(matrix(days))
         pool = op.gt(0)
         scores = monthly_scores(daily,pool,mv,ind)
-        buckets, results = evaluate(scores,pool,op,cal)
+        buckets, results = evaluate(scores, EvaluationMarket(op, pool), cal)
         checks = check_results(scores,mv,ind,pool,cal,results)
         self.assertEqual(len(checks),3*len(cal))
         for key,frame in scores.items():
@@ -110,7 +133,7 @@ class TrendTests(unittest.TestCase):
         op.loc[days>cutoff,0] = np.nan
         pool.loc[days>cutoff,0] = False
         later = monthly_scores(daily,pool,mv,ind)
-        later_buckets, _ = evaluate(later,pool,op,cal)
+        later_buckets, _ = evaluate(later, EvaluationMarket(op, pool), cal)
         for key in scores:
             pd.testing.assert_frame_equal(scores[key].loc[:cutoff],later[key].loc[:cutoff])
             pd.testing.assert_frame_equal(buckets[key].loc[:cutoff],later_buckets[key].loc[:cutoff])
