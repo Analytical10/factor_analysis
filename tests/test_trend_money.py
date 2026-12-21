@@ -136,7 +136,8 @@ class TrendTests(unittest.TestCase):
         for key in scores:
             pd.testing.assert_frame_equal(scores[key].loc[:cutoff],later[key].loc[:cutoff])
             pd.testing.assert_frame_equal(buckets[key].loc[:cutoff],later_buckets[key].loc[:cutoff])
-        np.testing.assert_allclose(results["price"].spread, results["price"].Q1-results["price"].Q5)
+        np.testing.assert_allclose(results["price"].spread,
+                                   results["price"][GROUPS[0]] - results["price"][GROUPS[-1]])
         self.assertTrue((results["composite"].sell>results["composite"].buy).all())
         self.assertEqual(len(results["price"]),len(cal)-1)
 

@@ -14,7 +14,7 @@ ST_REQUIRED_FROM = "2026-01-01"
 MARKETS = (".SH", ".SZ")
 LAST_PAPER_MONTH = "2024-04"
 RELEASE_DATE = "2024-05-28"
-GROUP_COUNT = 5
+GROUP_COUNT = 10
 GROUPS = [f"Q{i}" for i in range(1, GROUP_COUNT + 1)]
 DIRECTIONS = dict(all_support=1, price=-1, trend_support=1, composite=1)
 NAMES = dict(all_support="全分钟净支撑量", price="趋势资金相对均价",

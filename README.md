@@ -1,12 +1,19 @@
 # 因子分析框架与独立研报研究
 
-在项目根目录激活 `quant_env`，新环境先按 `requirements.txt` 安装依赖。下面两条研究命令需要能访问行情目录，单元测试可离线运行。
+在项目根目录激活 `quant_env`，新环境先按 `requirements.txt` 安装依赖。下面的研究命令需要能访问行情目录，单元测试可离线运行。
 
 ```powershell
 python main.py
 python run_trend_money.py
+python run_trend_seasonality.py
 python -m unittest discover -s tests -v
 ```
+
+## 趋势分钟筛选对净支撑量的影响
+
+[run_trend_seasonality.py](run_trend_seasonality.py) 对比两种筛选方法。V0 沿用前 5 日全时段成交量 P90。V1 沿用 V0 阈值，剔除当日 09:25、09:30–09:39、14:50–14:59。只选严格超过阈值的分钟。各版均重算入选分钟的平均收盘价，以原始成交量计算净支撑量。
+
+日缓存算法见 [seasonality.py](studies/trend_money/seasonality.py)，中断后重跑可复用已完成的交易日。两个版本沿用项目的 5 日预热和 20 日完整平滑，按配置分组，当前为十组。打开 `results/trend_seasonality_时间戳/report.html` 查看对照。每版可用股票的回测在 `native`，先取 V0 与 V1 共同有效的股票再中性化的对照在 `common`。两个目录都包含分组曲线 `groups.png`、多空与最高分组对照 `comparison.png`、分段汇总 `summary.parquet` 和逐月明细 `monthly.parquet`。
 
 ## 趋势资金研究从哪里读
 
